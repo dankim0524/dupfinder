@@ -1,0 +1,215 @@
+% !TEX program = xelatex
+% =====================================================================
+%  데이터베이스체제 텀프로젝트 최종 보고서 템플릿
+%
+%  1. XeLaTeX로 컴파일합니다. (Overleaf: 프로젝트의 컴파일러를 XeLaTeX로 바꿉니다)
+%  2. 파일 이름의 "팀명"을 팀 이름으로 바꿉니다.  예) 팀명_report.tex -> dbking_report.tex
+%  3. 회색 괄호 안의 안내 문장(\guide{...})은 지우고 내용으로 바꿉니다.
+%  4. 그림 파일은 이 .tex 파일과 같은 docs/ 폴더에 두고, 파일 이름은 영문으로 짓습니다.
+%     그림이 준비되면 \figbox{...} 줄을 지우고, 그 아래 \includegraphics 줄 앞의 %를 지웁니다.
+%  5. 표와 본문에서 밑줄(_), %, &, # 기호는 \_ \% \& \# 처럼 앞에 \를 붙여 씁니다.
+%     (Verbatim 안의 SQL은 그대로 써도 됩니다)
+%  6. 예시 SQL은 형식을 보여 주기 위한 것입니다. 자기 프로젝트의 SQL로 바꿉니다.
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifXeTeX\else
+  \errmessage{Compile this file with XeLaTeX. On Overleaf, set the compiler of the project to XeLaTeX}
+  \csname @@end\endcsname
+\fi
+
+\usepackage[hangul]{kotex}         % 한글 (목차, 그림, 표 이름도 한글로 나옵니다)
+% 한글 글꼴: Noto CJK 글꼴이 있으면 쓰고, 없으면 kotex 기본 글꼴(은글꼴)을 씁니다.
+\IfFontExistsTF{Noto Serif CJK KR}{%
+  \setmainhangulfont{Noto Serif CJK KR}
+  \setsanshangulfont{Noto Sans CJK KR}
+  \setmonohangulfont{Noto Sans CJK KR}
+}{}
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{graphicx}              % 그림
+\usepackage{booktabs}              % 표의 가로줄
+\usepackage{tabularx}              % 폭을 맞추는 표
+\usepackage{xcolor}
+\usepackage{fvextra}               % SQL 코드 (한글이 섞여도 순서가 바뀌지 않습니다)
+\usepackage[hidelinks]{hyperref}   % 목차와 링크
+\usepackage{float}
+% SQL 코드 블록 모양: \begin{Verbatim} ... \end{Verbatim}
+\fvset{frame=single, framesep=2mm, fontsize=\small, breaklines=true}
+
+\setcounter{tocdepth}{1}           % 목차에는 장 제목만 보입니다
+
+% 그림 자리 표시
+\newcommand{\figbox}[1]{\fbox{\parbox[c][4.5cm][c]{0.9\linewidth}{\centering\small #1}}}
+% 안내 문장 (다 쓰고 나면 남지 않게 지웁니다)
+\newcommand{\guide}[1]{\textcolor{gray}{(#1)}}
+
+\title{데이터베이스체제 텀프로젝트 최종 보고서\\[6pt]\large 디스크 정리}
+\author{디스크정리 \quad 김건동}
+\date{2026년 12월 19일}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+% =====================================================================
+\section{개요}
+
+\subsection{주제와 목적}
+서버 및 로컬 스토리지 환경에서 반복 백업이나 파일 복사로 인해 동일한 내용을 가진 중복 파일이 누적되어 디스크 용량이 낭비되는 문제를 해결하기 위한 Linux 기반 CLI 유틸리티입니다. 기존 단일 프로세스 방식의 순차적 디스크 I/O 병목을 극복하기 위해 Master-Worker 멀티 프로세스 아키텍처를 채택하고, POSIX 시스템 호출을 직접 제어하여 고속 비교를 수행합니다. 최종 탐지된 중복 그룹과 절감 가능 용량은 POSIX 공유 메모리와 세마포어로 안전하게 집계되며, 사용자가 리포트 확인 후 대화형으로 중복 파일을 안전하게 정리할 수 있도록 지원합니다.
+
+\subsection{주요 기능}
+\begin{itemize}
+  \item opendir/readdir/lstat 기반 디렉토리 재귀 순회 및 메타데이터(크기, 심볼릭 링크, 하드링크 Inode) 1차 필터링
+  \item 익명 파이프(pipe)와 fork() 워커 풀 기반 병렬 작업 분배 및 저수준 open()/read() 4KB 청크 단위 바이트 정밀 비교
+  \item POSIX 공유 메모리(shm\_open, mmap) 및 네임드 세마포어(sem\_open) 기반 중복 결과 동기화 집계
+  \item sigaction 기반 SIGINT/SIGTERM 안전 종료(Graceful Shutdown), EACCES 권한 오류 건너뛰기 및 자원(waitpid, shm\_unlink, sem\_unlink) 일괄 회수
+  \item 중복 파일 목록([KEEP]/[DUP]) 및 총 절감 가능 용량 리포트 출력 후 사용자 승인(y) 시 unlink() 안전 삭제
+\end{itemize}
+
+\subsection{실행 환경}
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+항목 & 내용 \\
+\midrule
+운영체제 & Linux (Ubuntu 22.04 LTS, VMware) \\
+언어 및 컴파일러 & C (GCC) \\
+핵심 API / 라이브러리 & POSIX 시스템 호출 \\
+실행 위치 & 본인 PC \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% =====================================================================
+\section{요구사항과 사용자 시나리오}
+
+\subsection{요구사항}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{l X l}
+\toprule
+ID & 요구사항 & 관련 기능 \\
+\midrule
+REQ-01 & 지정 디렉토리(-d)를 재귀 순회하며 심볼릭 링크 및 동일 Inode 하드링크를 제외한 일반 파일의 크기 메타데이터를 수집해야 한다. & FEAT-01 \\
+REQ-02 & 동일 크기 후보 파일 쌍을 익명 파이프로 워커 프로세스(-w)에 분배하여 4KB 청크 단위로 병렬 바이트 비교를 수행해야 한다. & FEAT-02 \\
+REQ-03 & 복수의 워커가 공유 메모리에 중복 결과를 기록할 때 세마포어로 임계 영역을 보호해 경쟁 상태(Race Condition)를 방지해야 한다. & FEAT-03 \\
+REQ-04 & 스캔 중 권한이 없는 디렉토리(EACCES)를 만나도 중단하지 않고 stderr 경고 출력 후 탐색을 지속해야 한다. & FEAT-04 \\
+REQ-05 & Ctrl+C(SIGINT) 수신 시 파일 삭제 없이 모든 자식 프로세스, FD, 커널 IPC 자원을 누수 없이 회수하고 종료 코드 130으로 종료해야 한다. & FEAT-05 \\
+REQ-06 & 비교 완료 후 리포트를 출력하고 사용자 승인(y) 시에만 원본 1개([KEEP])를 제외한 중복 파일([DUP])을 unlink()로 삭제해야 한다. & FEAT-06 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{사용자 시나리오}
+
+\paragraph{시나리오 1 (정상): 백업 디렉토리 중복 파일 탐지 및 디스크 용량 회수}
+\begin{itemize}
+  \item 서버 관리자가 /var/backups의 용량을 확보하기 위해 ./dupfinder -d /var/backups -w 4를 실행한다.
+  \item Master가 opendir/readdir/lstat으로 재귀 탐색하며 심볼릭 링크와 하드링크를 제외하고, 동일 크기(st\_size) 후보 파일 쌍을 익명 파이프로 4개의 Worker에 분배한다.
+  \item Worker들은 open/read로 4KB 청크 단위 바이트 비교(EOF까지 일치 확인)를 병렬 수행하고, 세마포어(sem\_wait/sem\_post)로 잠근 뒤 POSIX 공유 메모리에 중복 그룹과 절감 용량을 기록한다.
+  \item Master가 waitpid로 자식을 회수하고 리포트를 출력하면, 사용자가 y를 입력해 원본 1개를 제외한 중복 파일을 unlink()로 안전하게 삭제하고 종료 코드 0으로 종료한다.
+\end{itemize}
+
+\paragraph{시나리오 2 (예외 상황): 권한 오류(EACCES) 및 강제 중단(SIGINT) 예외 처리}
+\begin{itemize}
+\item 사용자가 루트 디렉토리(/)를 대상으로 ./dupfinder -d / -w 4를 실행한다.
+\item Master가 /root 등 접근 권한이 없는 디렉토리에서 opendir() 실패(EACCES)를 감지하면 프로그램을 종료하지 않고 stderr에 경고만 출력한 뒤 건너뛴다.
+\item 대용량 파일 비교 도중 사용자가 Ctrl+C(SIGINT)를 누르면 sigaction 핸들러가 g\_stop\_flag = 1을 설정하고, 파이프 쓰기 끝을 닫은 뒤 자식 Worker에 SIGTERM을 전송한다.
+\item Worker는 EINTR/플래그를 감지해 FD와 세마포어를 닫고 즉시 \_exit()하며, Master는 waitpid로 모든 자식을 회수하고 munmap, shm\_unlink, sem\_unlink로 커널 IPC 자원을 완전히 제거한 뒤 파일 훼손 없이 종료 코드 130으로 종료한다.
+\end{itemize}
+
+\subsection{UML 다이어그램}
+
+\begin{figure}[htbp]
+  \centering
+  
+  \includegraphics[width=0.85\textwidth]{u-diagram.png}
+  \caption{유스케이스 다이어그램}
+  \label{fig:usecase}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  
+ \includegraphics[width=0.75\textwidth]{s_diagram.png}
+  \caption{시퀀스 다이어그램}
+  \label{fig:sequence}
+\end{figure}
+
+% =====================================================================
+
+
+
+% =====================================================================
+\section{테스트 결과}
+
+\subsection{테스트 명세와 결과}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l l X X X c}
+\toprule
+ID & 요구사항 & 입력 & 기대 결과 & 실제 결과 & 통과 \\
+\midrule
+TEST-01 & REQ-01,02 & ./dupfinder -d test\_env -w 4 & 중복 파일([KEEP]/[DUP]) 정확 탐지, 하드링크·심볼릭 링크 제외 & 중복 파일 정상 탐지, 링크 제외 확인 & O \\
+TEST-02 & REQ-03 & 다수 중복 파일 병렬 비교 (-w 4) & 경쟁 상태 없이 중복 개수 및 절감 용량 정확 집계 & 중복 건수 및 총 절감 용량 일치 & O \\
+TEST-03 & REQ-04 & 권한 없는 폴더(chmod 000) 포함 스캔 & EACCES 경고 출력 후 중단 없이 나머지 폴더 탐색 완료 & stderr 경고 후 탐색 지속 완료 & O \\
+TEST-04 & REQ-05 & 대용량 비교 중 Ctrl+C (SIGINT) & 파일 미삭제, 좀비 0개, /dev/shm 정리, 종료 코드 & 종료 코드 130, 잔여 프로세스·IPC 0건 & O\\
+TEST-05 & REQ-06 & 삭제 프롬프트 y 입력 & 원본 보존, 중복 파일만 unlink() 삭제 및 용량 회수 & 원본 보존 및 중복 파일 삭제 완료 & O \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{시연 상황별 결과}
+
+
+\paragraph{정상 실행과 결과 검증}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\textwidth]{finder.png}
+    \caption{정상 실행 및 중복 파일 삭제 결과}
+    \label{fig:test_normal}
+\end{figure}
+ 테스트 디렉토리에서 dupfinder를 실행해 심볼릭 링크/하드링크는 제외되고 실제 중복 파일만 [KEEP]/[DUP]으로 식별되며, y 입력 시 원본을 남긴 채 중복 파일만 삭제됨을 확인했다.
+
+\paragraph{동시 트랜잭션}
+ 4개의 Worker 프로세스가 병렬로 바이트 비교를 수행하며, 세마포어 보호 하에 공유 메모리에 누락이나 덮어쓰기 없이 중복 결과를 정확히 집계함을 확인했다.
+
+\paragraph{잘못된 입력}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\textwidth]{accesno.png}
+    \caption{접근 권한이 없는 디렉토리를 만났을 때 예외처리}
+    \label{fig:test_eacces}
+\end{figure}
+접근 권한이 없는 디렉토리(EACCES)를 만났을 때 프로세스가 죽지 않고 경고 메시지 출력 후 건너뛰며 정상 완료됨을 확인했다.
+
+\paragraph{실행 중 중단(롤백)}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\textwidth]{stop.png}
+    \caption{강제 종료}
+    \label{fig:test_sigint}
+\end{figure}
+ Ctrl+C(SIGINT)로 강제 중단했을 때 기존 파일은 전혀 손상되지 않았으며, echo \$?로 종료 코드 130, ps -ef | grep dupfinder로 좀비 프로세스 0개, ls -la /dev/shm으로 잔여 IPC 객체 0건을 확인했다.
+
+
+
+% =====================================================================
+\section{결론}
+\paragraph {디스크정리는 Master-Worker 멀티 프로세스 구조와 POSIX 시스템 호출(lstat, read, pipe, shm\_open, sem\_open, sigaction)을 직접 제어하여 고속 중복 파일 탐지와 안전한 자원 회수를 구현했다. 다만 현재 버전은 다음과 같은 한계가 있으며 추후 개선할 수 있다.}
+
+% =====================================================================
+\appendix
+\section{저장소와 시연 동영상}
+\begin{itemize}
+  \item 저장소: \url{https://github.com/dankim0524/dupfinder}
+  \item 중복파일 제거 시연 동영상: \url{https://youtu.be/Tgh0yXDiW0k}
+  \item 접근 권한 예외 처리 시연 동영상 : \url{https://youtu.be/4EXN58bMRjQ}
+  \item 강제 중단 시연 동영상 : \url{https://youtu.be/9c_rFTVOl9k}
+\end{itemize}
+
+\end{document}
