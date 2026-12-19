@@ -8,7 +8,7 @@ Linux 시스템 호출 기반 고속 중복 파일 탐지 및 디스크 용량 �
 ## 폴더 구조
 - `docs/`: 최종 보고서(`디스크정리_report.pdf`, `.tex`), 이미지 파일, 명세서 및 사용자 시나리오
 - `slides/`: 발표 자료
-- `./`: C 소스 코드 및 `Makefile` (`cli.c`, `comparator.c`, `dupfinder.h`, `ipc.c`, `main.c`, `report.c`, `scanner.c`, `signal.c`, `worker.c`)
+- `.src/`: C 소스 코드 및 `Makefile` (`cli.c`, `comparator.c`, `dupfinder.h`, `ipc.c`, `main.c`, `report.c`, `scanner.c`, `signal.c`, `worker.c`)
 
 ## 빌드 및 실행 방법
 ```bash
